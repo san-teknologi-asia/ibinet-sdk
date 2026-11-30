@@ -2,10 +2,14 @@
 
 namespace Ibinet\Services;
 
+use Ibinet\Helpers\PeriodHelper;
 use Ibinet\Models\ExpenseReport;
 use Ibinet\Models\ExpenseReportBalance;
+use Ibinet\Models\ExpenseReportHistory;
 use Ibinet\Models\ExpenseReportRequest;
 use Ibinet\Models\TechnicianBorrow;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class ExpenseReportLifecycleService
@@ -29,12 +33,50 @@ class ExpenseReportLifecycleService
         return $borrow;
     }
 
+    /**
+     * Opening a report for a new period locks the technician's older ones.
+     * The system does it, set off by whoever opened the new report.
+     */
     public static function closePreviousPeriods(ExpenseReport $report, ?string $actorId): int
     {
-        return ExpenseReport::where('assignment_to', $report->assignment_to)->whereKeyNot($report->id)
+        return self::lockMatching(ExpenseReport::where('assignment_to', $report->assignment_to)->whereKeyNot($report->id)
             ->forProject($report->project_id)->where('technician_borrow_id', $report->technician_borrow_id)
-            ->where('status', 'ONGOING')->where('is_locked', false)->where('period', '<', $report->period)
-            ->update(['is_locked' => true, 'locked_at' => now(), 'locked_by' => $actorId]);
+            ->where('status', 'ONGOING')->where('period', '<', $report->period),
+            ExpenseReportHistory::SYSTEM, $actorId,
+            trim("Locked automatically when {$report->code} was opened for ".PeriodHelper::label((string) $report->period)));
+    }
+
+    /**
+     * The monthly lock (IBOS app:lock-expense-report-command): every ongoing
+     * report of a period before $period, in every project. No person is
+     * behind it, so it is recorded as the system with no user.
+     */
+    public static function lockBeforePeriod(string $period): int
+    {
+        return self::lockMatching(ExpenseReport::where('status', 'ONGOING')->where('period', '<', $period),
+            ExpenseReportHistory::SYSTEM, null, 'Locked automatically by the monthly lock (periods before '.PeriodHelper::label($period).')');
+    }
+
+    /**
+     * Lock the still-unlocked reports the query finds and record it in their
+     * history. A bulk update, so the activity log doesn't see these; the
+     * history does. Row locks keep a concurrent lock or unlock from being
+     * recorded twice or missed.
+     *
+     * @param  string  $source  ExpenseReportHistory::USER or ::SYSTEM
+     * @param  string|null  $actorId  locked_by; for SYSTEM, who set it off
+     */
+    public static function lockMatching(Builder $query, string $source, ?string $actorId, ?string $note = null): int
+    {
+        return DB::transaction(function () use ($query, $source, $actorId, $note) {
+            $ids = $query->where('is_locked', false)->lockForUpdate()->pluck('id');
+            $now = now();
+            foreach ($ids->chunk(500) as $chunk) {
+                ExpenseReport::whereIn('id', $chunk->all())->update(['is_locked' => true, 'locked_at' => $now, 'locked_by' => $actorId]);
+            }
+
+            return ExpenseReportHistory::record($ids, ExpenseReportHistory::LOCKED, $source, $actorId, $note);
+        });
     }
 
     /**
@@ -52,7 +94,7 @@ class ExpenseReportLifecycleService
     /**
      * Close a report for good: status DONE and locked. The caller checks
      * pendingCount() first. One save per report so the activity log records
-     * who closed it.
+     * who closed it, and a CLOSED row in its history.
      */
     public static function finish(ExpenseReport $report, ?string $actorId): void
     {
@@ -63,12 +105,27 @@ class ExpenseReportLifecycleService
             'locked_at' => $report->is_locked ? $report->locked_at : now(),
             'locked_by' => $report->is_locked ? $report->locked_by : $actorId,
         ]);
+
+        ExpenseReportHistory::record($report->id, ExpenseReportHistory::CLOSED,
+            $actorId ? ExpenseReportHistory::USER : ExpenseReportHistory::SYSTEM, $actorId);
     }
 
+    /**
+     * A borrowing that ends locks its reports. The system does it, set off
+     * by the PM who completed or cancelled it, or by the scheduler (no
+     * actor) once the end date has passed. Call it after the borrow's
+     * status has changed, so the history says why.
+     */
     public static function lockBorrowReports(TechnicianBorrow $borrow, ?string $actorId = null): int
     {
-        return ExpenseReport::where(fn ($q) => $q->where('technician_borrow_id', $borrow->id)
-            ->when($borrow->expense_report_id, fn ($q) => $q->orWhere('id', $borrow->expense_report_id)))
-            ->where('is_locked', false)->update(['is_locked' => true, 'locked_at' => now(), 'locked_by' => $actorId]);
+        $why = match (true) {
+            $borrow->status === 'CANCELLED' => 'was cancelled',
+            $actorId === null => 'reached its end date',
+            default => 'was completed',
+        };
+
+        return self::lockMatching(ExpenseReport::where(fn ($q) => $q->where('technician_borrow_id', $borrow->id)
+            ->when($borrow->expense_report_id, fn ($q) => $q->orWhere('id', $borrow->expense_report_id))),
+            ExpenseReportHistory::SYSTEM, $actorId, "Locked automatically: borrowing {$borrow->borrow_code} {$why}");
     }
 }

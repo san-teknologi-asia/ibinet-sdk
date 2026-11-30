@@ -150,6 +150,17 @@ class ExpenseReport extends Model
         return $this->belongsTo('Ibinet\Models\User', 'locked_by')->withTrashed();
     }
 
+    /** Locks, unlocks and closes, newest first. */
+    public function histories()
+    {
+        return $this->hasMany(ExpenseReportHistory::class)->orderByDesc('created_at');
+    }
+
+    public function latestHistory()
+    {
+        return $this->hasOne(ExpenseReportHistory::class)->latestOfMany('created_at');
+    }
+
     /**
      *  Setup model event hooks
      */

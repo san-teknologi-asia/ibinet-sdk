@@ -16,7 +16,7 @@ Core shared package containing models, helpers, services, and middleware used by
 **Projects**: Project, ProjectRemote, ProjectWorkType, ProjectRequirement
 **Remotes**: Remote, RemoteType, RemoteHelpdesk, RemoteFinance, RemoteSerial, RemotePic, RemoteTerritory, RemoteActiveHistory
 **Geography**: Province, City, District, Village (Indonesia), Region, Zone
-**Expenses**: ExpenseReport, ExpenseReportLocation, ExpenseReportRemote, ExpenseReportBalance, ExpenseReportRequest, ExpenseReportActivity, ExpenseCategory
+**Expenses**: ExpenseReport, ExpenseReportLocation, ExpenseReportRemote, ExpenseReportBalance, ExpenseReportRequest, ExpenseReportActivity, ExpenseReportHistory, ExpenseCategory
 **Tickets**: Ticket, TicketTimer, TicketRemote, TicketProtest
 **Borrowing**: TechnicianBorrow, TechnicianBorrowRemote, TechnicianBorrowApproval, TechnicianBorrowContractChange
 **Approvals**: ApprovalFlow, ApprovalFlowDetail, ApprovalFlowCondition, ApprovalFlowRole, ApprovalActivity, ApprovalRevisionHistory
@@ -39,6 +39,9 @@ Core shared package containing models, helpers, services, and middleware used by
 - **RouteHelper**: SSO route generation
 - **ConditionalHelper**: super-admin check (by role flag), PM-for-project and technician-assignment checks
 - **SettingHelper**: `setting($key)` cached settings
+- **MobileDeviceHelper**: one phone per IBOS account. `signOut($userId)` revokes IBOS tokens (by name only,
+  other apps share `personal_access_tokens`) and push registrations; `reset($userId)` also unbinds the phone
+  (IDC > Users > Reset Device)
 
 ### Services (2 in `Ibinet\Services\`)
 - **ApprovalService** (~880 lines): Multi-step approval workflow for EXPENSE and FUND_REQUEST. Supports conditional branching (SAME-PROJECT, SAME-REGION, etc.), load balancing, revision history.
@@ -48,6 +51,16 @@ Core shared package containing models, helpers, services, and middleware used by
   technicians to SPV Implementation. A missing table, a deleted flow or one with no steps falls back to the default.
   Running requests always resolve against the flow id on their own activity rows.
 - **TechnicianBorrowService** (~950 lines): Inter-project technician borrowing. Handles create, approve, contract changes, complete, cancel
+
+### Expense report history (lock / unlock / close)
+`expense_report_histories` records every lock, unlock and close of a report, with `source` USER (a person
+did it) or SYSTEM (the monthly lock, a borrowing that ended, a new period's report locking the previous one;
+`user_id` is then who set it off, or null for the scheduler), plus `impersonated_by` and `app`. Finance reads
+it in IFAS > Expense Reports > History and the Project Financing report detail.
+Never change `is_locked` / `status` with a bare bulk `->update()`: lock through
+`ExpenseReportLifecycleService::lockMatching()` (or `closePreviousPeriods`, `lockBeforePeriod`,
+`lockBorrowReports`), close through `finish()`, and lock/unlock selections through
+`FinanceExpenseReportService`. Anything else must call `ExpenseReportHistory::record()` itself.
 
 ### Middleware
 - **SSOAuthenticate**: Redirects to SSO_URL if not authenticated

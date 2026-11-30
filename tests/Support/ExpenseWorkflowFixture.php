@@ -48,6 +48,7 @@ trait ExpenseWorkflowFixture
             'approval_activities' => ['ref_id', 'ref_type', 'approval_flow_id', 'approval_flow_detail_id', 'step_snapshot', 'step', 'step_name', 'status', 'role_id', 'user_id', 'note', 'processed_at', 'order'],
             'approval_revision_histories' => ['ref_id', 'ref_type', 'requested_activity_id', 'requested_step', 'requested_user_id', 'data', 'resolved_at', 'resolution'],
             'expense_reports' => ['code', 'name', 'amount', 'assignment_to', 'created_by', 'remark', 'period', 'status', 'is_locked', 'locked_at', 'locked_by', 'finish_date', 'is_verified_by_finance', 'finance_verified_by', 'transfer_image', 'project_id', 'technician_borrow_id'],
+            'expense_report_histories' => ['expense_report_id', 'action', 'source', 'user_id', 'impersonated_by', 'app', 'note'],
             'expense_report_locations' => ['expense_report_id', 'region_id', 'project_id'],
             'expense_report_remotes' => ['expense_report_id', 'project_id', 'remote_id', 'schedule_id'],
             'expense_report_balances' => ['expense_report_id', 'code', 'credit', 'debit', 'expense_category_id', 'location_id', 'location_type', 'created_by', 'status', 'remark', 'transfer_image', 'transfer_image_other', 'is_verified_by_supervisor', 'upload_lat_long', 'upload_location'],

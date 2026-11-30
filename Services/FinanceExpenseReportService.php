@@ -2,7 +2,9 @@
 
 namespace Ibinet\Services;
 
+use Ibinet\Helpers\PeriodHelper;
 use Ibinet\Models\ExpenseReport;
+use Ibinet\Models\ExpenseReportHistory;
 use Ibinet\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -38,9 +40,9 @@ class FinanceExpenseReportService
         if (!preg_match('/^\d{4}(0[1-9]|1[0-2])$/', $period) || $period > today()->format('Ym')) {
             throw \Illuminate\Validation\ValidationException::withMessages(['period' => 'Choose the current month or an earlier month.']);
         }
-        return self::reportsFor($user)->where('status', 'ONGOING')->where('is_locked', false)
-            ->where(fn ($q) => $q->where('period', '<=', $period)->orWhereNull('period'))
-            ->update(['is_locked' => true, 'locked_at' => now(), 'locked_by' => $user->id]);
+        return ExpenseReportLifecycleService::lockMatching(self::reportsFor($user)->where('status', 'ONGOING')
+            ->where(fn ($q) => $q->where('period', '<=', $period)->orWhereNull('period')),
+            ExpenseReportHistory::USER, $user->id, 'Lock all through '.PeriodHelper::label($period));
     }
 
     /**
@@ -98,10 +100,15 @@ class FinanceExpenseReportService
             ->when(!$locked, fn ($reports) => $reports->reject->borrowHasEnded());
 
         // One save per report rather than a bulk update, so the activity log
-        // records who closed or reopened each one.
-        DB::transaction(fn () => $reports->each->update($locked
-            ? ['is_locked' => true, 'locked_at' => now(), 'locked_by' => $user->id]
-            : ['is_locked' => false, 'locked_at' => null, 'locked_by' => null]));
+        // records who closed or reopened each one; the history says so too.
+        DB::transaction(function () use ($reports, $locked, $user) {
+            $reports->each->update($locked
+                ? ['is_locked' => true, 'locked_at' => now(), 'locked_by' => $user->id]
+                : ['is_locked' => false, 'locked_at' => null, 'locked_by' => null]);
+            ExpenseReportHistory::record($reports->modelKeys(),
+                $locked ? ExpenseReportHistory::LOCKED : ExpenseReportHistory::UNLOCKED, ExpenseReportHistory::USER, $user->id,
+                $locked ? 'Lock selected' : 'Unlock selected');
+        });
 
         return $reports->count();
     }
