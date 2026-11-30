@@ -24,7 +24,8 @@ Core shared package containing models, helpers, services, and middleware used by
 
 ### Helpers (15 in `Ibinet\Helpers\`)
 - **PermissionHelper**: `has($permission)` global function
-- **UserHelper**: `getUserProjectByRoles($userId, $modules)`, region/homebase arrays
+- **UserHelper**: `getUserProjectByRoles($userId, $modules)`, region/homebase arrays,
+  `seesAllData($user, 'IBOS'|'IFAS')` and `projectsToView($user, $app)` ("All data", below)
 - **CustomHelper**: Status constants, badge colors
 - **DatatableHelper**: HTML generation for DataTables
 - **ExpenseReportHelper**: Code generators (ER, request, transaction codes)
@@ -108,6 +109,13 @@ per environment, roles get recreated and renamed, and `env()` returns null once 
   `expense_categories.is_fund_transfer` (`ExpenseCategory::spendable()` / `::fundTransfer()`), and
   the refund category is `expense_categories.is_refund` (`::refund()`). Technicians book returned
   money to the refund category as a normal transaction; its approved credit is a refund, not spend.
+- **Seeing every row is a permission too**, never a super-admin check. A role holding "All data"
+  (`ibos.data.view_all`, `ifas.data.view_all`; IDC > Role > Data Access) skips the project, region,
+  home base and only-my-rows filters on that app's lists, detail pages and dashboard. A new scoped
+  list must honour it: filter by `UserHelper::projectsToView($user, $app)['projects']` (empty = no
+  project filter) and skip per-user filters when `UserHelper::seesAllData($user, $app)`. Checks on
+  what a user may change keep `getUserProjectByRoles()`, so "All data" never widens them. Approval
+  inboxes stay per approver. The IBOS mobile API does not use it.
 
 ## Global Functions
 ```php
