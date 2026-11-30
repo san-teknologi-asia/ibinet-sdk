@@ -5,6 +5,7 @@ namespace Ibinet\Services;
 use Ibinet\Models\ApprovalActivity;
 use Ibinet\Models\ApprovalFlow;
 use Ibinet\Models\ApprovalFlowDetail;
+use Ibinet\Models\ApprovalFlowRole;
 use Ibinet\Models\ExpenseReport;
 use Ibinet\Models\ExpenseReportBalance;
 use Ibinet\Models\ExpenseReportLocation;
@@ -34,7 +35,7 @@ class ApprovalService{
     {
         try {
             // Get reference data
-            list($approvalFlow, $entityData, $entityAmount, $defineLocation) = self::getInitialReferenceData($refId, $refType);
+            list($approvalFlow, $entityData, $entityAmount, $defineLocation) = self::getInitialReferenceData($refId, $refType, $data['role_id'] ?? null);
             
             if (!$entityData) {
                 return [
@@ -157,32 +158,74 @@ class ApprovalService{
     
     /**
      * Get initial reference data for approval initialization
+     *
+     * The flow is chosen here, once: the role of the expense report's owner
+     * may have its own flow (IDC > Approval Flow > Flow Settings), otherwise
+     * the setting's default applies. Later steps never choose again, they run
+     * on the flow recorded on the request's activity rows.
+     *
+     * @param  string  $refId
+     * @param  string  $refType
+     * @param  string|null  $initiatorRoleId Role of whoever submitted, used when the report has no owner
      */
-    private static function getInitialReferenceData($refId, $refType)
+    private static function getInitialReferenceData($refId, $refType, $initiatorRoleId = null)
     {
         $approvalFlow = null;
         $entityData = null;
         $entityAmount = 0;
         $defineLocation = null;
-        
+        $settingCode = null;
+
         if ($refType == self::REF_EXPENSE) {
-            $approvalFlow = setting('APPROVAL_EXPENSE_ER');
+            $settingCode = 'APPROVAL_EXPENSE_ER';
             $entityData = ExpenseReportBalance::find($refId);
-            
+
             if ($entityData) {
                 $entityAmount = $entityData->credit;
                 $defineLocation = self::defineProjectAndRegionByLocation($entityData->location_type, $entityData->location_id);
             }
         } else if ($refType == self::REF_FUND_REQUEST) {
-            $approvalFlow = setting('APPROVAL_FUND_REQUEST');
+            $settingCode = 'APPROVAL_FUND_REQUEST';
             $entityData = ExpenseReportRequest::find($refId);
             if ($entityData) {
                 $entityAmount = $entityData->amount;
                 $defineLocation = self::defineProjectAndRegionByFundRequest($entityData);
             }
         }
-        
+
+        if ($settingCode) {
+            $approvalFlow = ApprovalFlowRole::flowFor(
+                $settingCode,
+                self::resolveRequesterRole($entityData, $initiatorRoleId)
+            );
+        }
+
         return [$approvalFlow, $entityData, $entityAmount, $defineLocation];
+    }
+
+    /**
+     * The role whose flow a request runs on: the role of the person the
+     * expense report belongs to. A supervisor often opens the report and its
+     * first fund request for someone else, and that request must still follow
+     * the traveller's flow (a finance officer's trip goes to the finance
+     * supervisor, a technician's to the implementation supervisor). Falls back
+     * to the submitter's role when the report has no owner.
+     *
+     * @param  mixed  $entityData ExpenseReportBalance or ExpenseReportRequest
+     * @param  string|null  $initiatorRoleId
+     * @return string|null
+     */
+    private static function resolveRequesterRole($entityData, $initiatorRoleId = null)
+    {
+        $ownerId = $entityData?->expense_report_id
+            ? ExpenseReport::whereKey($entityData->expense_report_id)->value('assignment_to')
+            : null;
+
+        $ownerRoleId = $ownerId
+            ? User::whereKey($ownerId)->value('role_id')
+            : null;
+
+        return $ownerRoleId ?: $initiatorRoleId;
     }
     
     /**

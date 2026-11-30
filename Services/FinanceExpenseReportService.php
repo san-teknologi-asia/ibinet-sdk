@@ -54,7 +54,8 @@ class FinanceExpenseReportService
 
     /**
      * Reopen the chosen reports for entry. It undoes a month-end close, so it
-     * needs its own permission on top of the lock permission.
+     * needs its own permission on top of the lock permission. A borrow report
+     * whose loan has ended is skipped: no expense can be added to it anyway.
      */
     public static function unlockSelected(User $user, array $ids): int
     {
@@ -92,8 +93,9 @@ class FinanceExpenseReportService
 
     private static function setLocked(User $user, array $ids, bool $locked): int
     {
-        $reports = self::reportsFor($user)->whereIn('id', $ids)
-            ->where('status', 'ONGOING')->where('is_locked', !$locked)->get();
+        $reports = self::reportsFor($user)->whereIn('id', $ids)->with('technicianBorrow')
+            ->where('status', 'ONGOING')->where('is_locked', !$locked)->get()
+            ->when(!$locked, fn ($reports) => $reports->reject->borrowHasEnded());
 
         // One save per report rather than a bulk update, so the activity log
         // records who closed or reopened each one.

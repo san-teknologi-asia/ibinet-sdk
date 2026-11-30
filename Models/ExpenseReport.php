@@ -98,11 +98,21 @@ class ExpenseReport extends Model
 
     public function isClosedForEntry(): bool
     {
-        if ($this->is_locked || $this->status !== 'ONGOING') return true;
+        if ($this->is_locked || $this->status !== 'ONGOING' || $this->borrowHasEnded()) return true;
+        return $this->technician_borrow_id && today()->lt($this->technicianBorrow->start_date);
+    }
+
+    /**
+     * A borrow report whose loan is over: completed, cancelled, or past its
+     * end date before the scheduler caught up. It stays locked for good.
+     * Approvals already running and revisions the technician owes still go
+     * through, on the borrowing project's chain.
+     */
+    public function borrowHasEnded(): bool
+    {
         if (!$this->technician_borrow_id) return false;
         $borrow = $this->technicianBorrow;
-        return !$borrow || !in_array($borrow->status, ['APPROVED', 'IN_PROGRESS'], true)
-            || today()->lt($borrow->start_date) || today()->gt($borrow->end_date);
+        return !$borrow || !in_array($borrow->status, ['APPROVED', 'IN_PROGRESS'], true) || today()->gt($borrow->end_date);
     }
 
     public function financeVerifiedBy()

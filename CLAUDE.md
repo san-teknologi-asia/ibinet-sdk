@@ -19,7 +19,7 @@ Core shared package containing models, helpers, services, and middleware used by
 **Expenses**: ExpenseReport, ExpenseReportLocation, ExpenseReportRemote, ExpenseReportBalance, ExpenseReportRequest, ExpenseReportActivity, ExpenseCategory
 **Tickets**: Ticket, TicketTimer, TicketRemote, TicketProtest
 **Borrowing**: TechnicianBorrow, TechnicianBorrowRemote, TechnicianBorrowApproval, TechnicianBorrowContractChange
-**Approvals**: ApprovalFlow, ApprovalFlowDetail, ApprovalFlowCondition, ApprovalActivity, ApprovalRevisionHistory
+**Approvals**: ApprovalFlow, ApprovalFlowDetail, ApprovalFlowCondition, ApprovalFlowRole, ApprovalActivity, ApprovalRevisionHistory
 **Other**: Client, HardwareType, HardwareBrand, HardwareVariety, WorkType, WorkUnit, HomeBase, Link, Pic, Supervision, Mounting, Satelite, Transponder, Schedule, Notification, UserDevice, Setting, Activity
 
 ### Helpers (15 in `Ibinet\Helpers\`)
@@ -41,7 +41,12 @@ Core shared package containing models, helpers, services, and middleware used by
 - **SettingHelper**: `setting($key)` cached settings
 
 ### Services (2 in `Ibinet\Services\`)
-- **ApprovalService** (~880 lines): Multi-step approval workflow for EXPENSE and FUND_REQUEST. Supports conditional branching (SAME-PROJECT, SAME-REGION, etc.), load balancing, revision history
+- **ApprovalService** (~880 lines): Multi-step approval workflow for EXPENSE and FUND_REQUEST. Supports conditional branching (SAME-PROJECT, SAME-REGION, etc.), load balancing, revision history.
+  The flow is picked once, at `initStep`: `ApprovalFlowRole::flowFor()` returns the flow set for the role of the
+  expense report's owner (`assignment_to`) in IDC > Approval Flow > Flow Settings, else the setting's default
+  (`APPROVAL_EXPENSE_ER` / `APPROVAL_FUND_REQUEST`). E.g. finance staff on a business trip go to SPV Finance,
+  technicians to SPV Implementation. A missing table, a deleted flow or one with no steps falls back to the default.
+  Running requests always resolve against the flow id on their own activity rows.
 - **TechnicianBorrowService** (~950 lines): Inter-project technician borrowing. Handles create, approve, contract changes, complete, cancel
 
 ### Middleware

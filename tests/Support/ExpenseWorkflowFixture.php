@@ -44,6 +44,7 @@ trait ExpenseWorkflowFixture
             'settings' => ['code', 'value'],
             'approval_flows' => ['name', 'family_id', 'version', 'is_latest', 'max_revisions', 'revision_material_fields', 'deleted_at'],
             'approval_flow_details' => ['approval_flow_id', 'name', 'role_id', 'status', 'condition_id', 'condition', 'condition_value', 'order', 'allow_fast_return', 'is_project_finance'],
+            'approval_flow_roles' => ['code', 'role_id', 'approval_flow_id'],
             'approval_activities' => ['ref_id', 'ref_type', 'approval_flow_id', 'approval_flow_detail_id', 'step_snapshot', 'step', 'step_name', 'status', 'role_id', 'user_id', 'note', 'processed_at', 'order'],
             'approval_revision_histories' => ['ref_id', 'ref_type', 'requested_activity_id', 'requested_step', 'requested_user_id', 'data', 'resolved_at', 'resolution'],
             'expense_reports' => ['code', 'name', 'amount', 'assignment_to', 'created_by', 'remark', 'period', 'status', 'is_locked', 'locked_at', 'locked_by', 'finish_date', 'is_verified_by_finance', 'finance_verified_by', 'transfer_image', 'project_id', 'technician_borrow_id'],
