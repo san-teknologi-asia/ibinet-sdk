@@ -12,6 +12,7 @@ use Ibinet\Models\ExpenseReportRemote;
 use Ibinet\Models\ExpenseReportRequest;
 use Ibinet\Models\ApprovalRevisionHistory;
 use Ibinet\Models\User;
+use Ibinet\Models\UserProject;
 use DB;
 use Ibinet\Helpers\PeriodHelper;
 use Ibinet\Models\Project;
@@ -1536,6 +1537,15 @@ class ApprovalService{
             return null;
         }
 
+        // Every reference belongs to one project, whatever the step's
+        // condition. Without this a SAME-REGION or SAME-HOMEBASE step spreads a
+        // technician's claim over every supervisor in the region, so it can land
+        // on the supervisor of another project. Finance steps already use the
+        // project's finance roster above.
+        if (!$isProjectFinance && $projectId) {
+            $eligibleUsers = self::preferProjectTeam($eligibleUsers, $projectId);
+        }
+
         // If only one user, return that user
         if ($eligibleUsers->count() == 1) {
             return $eligibleUsers->first();
@@ -1599,6 +1609,43 @@ class ApprovalService{
         })->first();
 
         return $selectedUser['user'];
+    }
+
+    /**
+     * Narrow eligible approvers to the project's own people when any of them
+     * are: its project team first ("Project team" in IDC > User), then anyone
+     * with another membership of the project. When nobody eligible belongs to
+     * the project the list is returned unchanged, so a role held by one person
+     * for the whole company still resolves.
+     *
+     * @param  \Illuminate\Support\Collection  $users
+     * @param  string  $projectId
+     * @return \Illuminate\Support\Collection
+     */
+    private static function preferProjectTeam($users, $projectId)
+    {
+        if ($users->count() < 2) {
+            return $users;
+        }
+
+        $memberships = DB::table('user_projects')
+            ->where('project_id', $projectId)
+            ->whereIn('user_id', $users->pluck('id'))
+            ->get(['user_id', 'type']);
+
+        $tiers = [
+            $memberships->where('type', UserProject::TYPE_PROJECT_MANAGER),
+            $memberships,
+        ];
+
+        foreach ($tiers as $tier) {
+            if ($tier->isNotEmpty()) {
+                $ids = $tier->pluck('user_id')->all();
+                return $users->filter(fn ($user) => in_array($user->id, $ids, true))->values();
+            }
+        }
+
+        return $users;
     }
 
     /**

@@ -3,6 +3,8 @@
 namespace Ibinet\Services;
 
 use Ibinet\Models\ExpenseReport;
+use Ibinet\Models\ExpenseReportBalance;
+use Ibinet\Models\ExpenseReportRequest;
 use Ibinet\Models\TechnicianBorrow;
 use Illuminate\Validation\ValidationException;
 
@@ -33,6 +35,34 @@ class ExpenseReportLifecycleService
             ->forProject($report->project_id)->where('technician_borrow_id', $report->technician_borrow_id)
             ->where('status', 'ONGOING')->where('is_locked', false)->where('period', '<', $report->period)
             ->update(['is_locked' => true, 'locked_at' => now(), 'locked_by' => $actorId]);
+    }
+
+    /**
+     * Fund requests and transactions still waiting for a decision or a
+     * correction. A report with any of them can't be closed yet.
+     */
+    public static function pendingCount(string $reportId): int
+    {
+        $open = ['WAITING CONFIRMATION', 'REVISION'];
+
+        return ExpenseReportRequest::where('expense_report_id', $reportId)->whereIn('status', $open)->count()
+            + ExpenseReportBalance::where('expense_report_id', $reportId)->whereIn('status', $open)->count();
+    }
+
+    /**
+     * Close a report for good: status DONE and locked. The caller checks
+     * pendingCount() first. One save per report so the activity log records
+     * who closed it.
+     */
+    public static function finish(ExpenseReport $report, ?string $actorId): void
+    {
+        $report->update([
+            'status' => 'DONE',
+            'is_locked' => true,
+            'finish_date' => today()->toDateString(),
+            'locked_at' => $report->is_locked ? $report->locked_at : now(),
+            'locked_by' => $report->is_locked ? $report->locked_by : $actorId,
+        ]);
     }
 
     public static function lockBorrowReports(TechnicianBorrow $borrow, ?string $actorId = null): int

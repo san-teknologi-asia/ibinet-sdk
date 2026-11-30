@@ -58,6 +58,15 @@ class ApprovalActivity extends Model
     }
 
     /**
+     * Leave out project finance steps (is_project_finance on the flow step).
+     * Finance approves those in IFAS only, so IBOS queues skip them.
+     */
+    public function scopeExceptFinanceSteps($query)
+    {
+        return $query->whereDoesntHave('approvalFlowDetail', fn ($q) => $q->where('is_project_finance', true));
+    }
+
+    /**
      *  Setup model event hooks
      */
     public static function boot()

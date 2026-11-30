@@ -62,6 +62,34 @@ class FinanceExpenseReportService
         return self::setLocked($user, $ids, false);
     }
 
+    /**
+     * Close the chosen reports for good (status DONE, locked). Only ongoing
+     * reports in this user's finance projects are considered, and a report
+     * with a fund request or transaction still pending is left open.
+     *
+     * @return array{closed: int, pending: int}
+     */
+    public static function closeSelected(User $user, array $ids): array
+    {
+        if (!$user->hasPermission('ifas.expense-report.close')) throw new AuthorizationException;
+
+        return DB::transaction(function () use ($user, $ids) {
+            // Row locks make a claim submitted at the same moment wait, then
+            // find the report closed, instead of slipping in after the check.
+            $reports = self::reportsFor($user)->whereIn('id', $ids)
+                ->where('status', 'ONGOING')->lockForUpdate()->get();
+
+            $closed = 0;
+            foreach ($reports as $report) {
+                if (ExpenseReportLifecycleService::pendingCount($report->id) > 0) continue;
+                ExpenseReportLifecycleService::finish($report, $user->id);
+                $closed++;
+            }
+
+            return ['closed' => $closed, 'pending' => $reports->count() - $closed];
+        });
+    }
+
     private static function setLocked(User $user, array $ids, bool $locked): int
     {
         $reports = self::reportsFor($user)->whereIn('id', $ids)

@@ -92,7 +92,7 @@ trait ExpenseWorkflowFixture
             if (in_array($kind, ['spv', 'pm'])) {
                 foreach (['index', 'create', 'approve', 'start', 'complete', 'cancel'] as $action) $permissions[] = 'ibos.technician_borrow.'.$action;
             }
-            if ($kind === 'finance') array_push($permissions, 'ifas.expense-report.lock', 'ifas.expense-report.unlock', 'ifas.project-financing.show');
+            if ($kind === 'finance') array_push($permissions, 'ifas.expense-report.lock', 'ifas.expense-report.unlock', 'ifas.expense-report.close', 'ifas.project-financing.show');
             foreach ($permissions as $permission) {
                 DB::table('role_permissions')->insert(['id' => $kind.$permission, 'role_id' => $kind, 'permission_id' => $permission]);
             }

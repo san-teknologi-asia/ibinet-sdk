@@ -78,13 +78,22 @@ class ExpenseReport extends Model
         return $this->belongsTo(TechnicianBorrow::class);
     }
 
+    /**
+     * Reports of one project, or of any of several. A legacy report without a
+     * project_id counts through the project of its locations, remotes or fund
+     * requests.
+     *
+     * @param  string|array  $projectId
+     */
     public function scopeForProject($query, $projectId)
     {
-        return $query->where(fn ($q) => $q->where('project_id', $projectId)
+        $ids = (array) $projectId;
+
+        return $query->where(fn ($q) => $q->whereIn('project_id', $ids)
             ->orWhere(fn ($q) => $q->whereNull('project_id')->where(fn ($q) => $q
-                ->whereHas('location', fn ($q) => $q->where('project_id', $projectId))
-                ->orWhereHas('remote', fn ($q) => $q->where('project_id', $projectId))
-                ->orWhereHas('balanceRequest', fn ($q) => $q->where('project_id', $projectId)))));
+                ->whereHas('location', fn ($q) => $q->whereIn('project_id', $ids))
+                ->orWhereHas('remote', fn ($q) => $q->whereIn('project_id', $ids))
+                ->orWhereHas('balanceRequest', fn ($q) => $q->whereIn('project_id', $ids)))));
     }
 
     public function isClosedForEntry(): bool
