@@ -49,6 +49,18 @@ Core shared package containing models, helpers, services, and middleware used by
 
 ### Service Providers
 - **PermissionServiceProvider**: Registers `@has()` and `@canany()` Blade directives
+- **ImpersonationServiceProvider**: app side of SSO impersonation (below)
+
+## Impersonation (SSO > Users, shared by IDC / IFAS / IBOS)
+A user holding `sso.user.impersonate` can sign in to SSO as someone else. SSO's token then carries
+`impersonator_id` next to `user_id`; the app signs in `user_id` as usual. Each app:
+- calls `ImpersonationHelper::remember($data)` in `AuthController::authentication()` right after
+  `Auth::login()` (it also clears a previous impersonation on an ordinary sign-in);
+- includes `@include('ibinet::impersonation.banner')` at the top of its layout's page container;
+- registers `Ibinet\Providers\ImpersonationServiceProvider`, which adds the banner view, the
+  `ibinet.impersonation.leave` route (signs out of the app, then SSO signs back in as the
+  impersonator), and `impersonated_by` on every activity log row written while impersonating.
+Who may impersonate whom is decided in SSO (`App\Support\Impersonation`), by permission only.
 
 ## Dashboard (per-user, shared by IDC / IFAS / IBOS)
 - `Services/Dashboard/WidgetCatalog.php` - abstract catalog. Each app has `App\Services\DashboardWidgets`
