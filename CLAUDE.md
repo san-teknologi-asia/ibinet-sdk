@@ -62,6 +62,10 @@ Never change `is_locked` / `status` with a bare bulk `->update()`: lock through
 `ExpenseReportLifecycleService::lockMatching()` (or `closePreviousPeriods`, `lockBeforePeriod`,
 `lockBorrowReports`), close through `finish()`, and lock/unlock selections through
 `FinanceExpenseReportService`. Anything else must call `ExpenseReportHistory::record()` itself.
+`FinanceExpenseReportService` has two scopes: what IFAS > Expense Reports shows (`visibleReportsFor`,
+`visibleProjectsFor`: every report with "All data", none rather than a 403 without a finance project) and
+what the user may change (`reportsFor`, `manageableAmong`, every lock / unlock / close: their finance
+projects only, refused without one).
 
 ### Middleware
 - **SSOAuthenticate**: Redirects to SSO_URL if not authenticated

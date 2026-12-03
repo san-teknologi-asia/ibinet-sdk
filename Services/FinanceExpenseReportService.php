@@ -3,25 +3,80 @@
 namespace Ibinet\Services;
 
 use Ibinet\Helpers\PeriodHelper;
+use Ibinet\Helpers\UserHelper;
 use Ibinet\Models\ExpenseReport;
 use Ibinet\Models\ExpenseReportHistory;
+use Ibinet\Models\Project;
 use Ibinet\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * IFAS > Expense Reports. Two scopes:
+ *
+ * - What the page shows (visibleProjectsFor / visibleReportsFor): the user's
+ *   finance projects, every report with "All data" (ifas.data.view_all), and
+ *   nothing, not a refusal, for someone with no finance project.
+ * - What the user may change (projectsFor / reportsFor, and every lock,
+ *   unlock and close): their finance projects only. "All data" never widens
+ *   it, and someone with no finance project is refused.
+ */
 class FinanceExpenseReportService
 {
+    /** Finance projects the user may lock, unlock and close reports in. Refuses when there are none. */
     public static function projectsFor(User $user)
     {
-        if (!$user->hasPermission('ifas.expense-report.lock')) throw new AuthorizationException;
-        $projects = $user->financeProject()->where('is_active', true)->orderBy('name')->get();
+        $projects = self::financeProjectsOf($user);
         if ($projects->isEmpty()) throw new AuthorizationException('No finance projects are assigned to you.');
         return $projects;
     }
 
+    /** Reports the user may lock, unlock and close. */
     public static function reportsFor(User $user)
     {
-        $ids = self::projectsFor($user)->pluck('id');
+        return self::reportsIn(self::projectsFor($user)->pluck('id'));
+    }
+
+    /** The user's active finance projects, possibly none. */
+    public static function financeProjectsOf(User $user): Collection
+    {
+        if (!$user->hasPermission('ifas.expense-report.lock')) throw new AuthorizationException;
+        return $user->financeProject()->where('is_active', true)->orderBy('name')->get();
+    }
+
+    /** Projects the page's filter offers: every active one with "All data", else the finance projects. */
+    public static function visibleProjectsFor(User $user): Collection
+    {
+        $projects = self::financeProjectsOf($user);
+        return UserHelper::seesAllData($user, 'IFAS')
+            ? Project::where('is_active', true)->orderBy('name')->get()
+            : $projects;
+    }
+
+    /** Reports the page lists and opens history for: every report with "All data". */
+    public static function visibleReportsFor(User $user)
+    {
+        $projects = self::financeProjectsOf($user);
+        return UserHelper::seesAllData($user, 'IFAS') ? ExpenseReport::query() : self::reportsIn($projects->pluck('id'));
+    }
+
+    /**
+     * Of these report ids, the ones the user may lock, unlock and close.
+     *
+     * @return Collection<int, string>
+     */
+    public static function manageableAmong(User $user, array $ids): Collection
+    {
+        $projects = self::financeProjectsOf($user);
+        if ($projects->isEmpty() || !$ids) return collect();
+        return self::reportsIn($projects->pluck('id'))->whereIn('id', $ids)->pluck('id');
+    }
+
+    /** Reports of these projects; none for no projects. */
+    private static function reportsIn(Collection $ids)
+    {
+        if ($ids->isEmpty()) return ExpenseReport::whereRaw('1 = 0');
         // A legacy report may span several projects. Collect its contexts once
         // and require every recorded project to be in this user's finance scope.
         $contexts = DB::table('expense_report_locations')->select('expense_report_id', 'project_id')->whereNotNull('project_id');
